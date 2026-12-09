@@ -36,22 +36,35 @@ void Rebuild(Tables& t, int sw, int sh, int dw, int dh, const CrtSettings& s) {
 
     for (int x = 0; x < dw; ++x) t.xmap[x] = Clamp(static_cast<int>(static_cast<long long>(x) * sw / dw), 0, sw - 1);
 
-    // Scanline width: automatic = one step wider for every full 2x of scale.
-    int size = s.scanSize;
-    if (size < 1 || size > 3) {
-        const int scale = dh / sh;
-        size = scale >= 4 ? 3 : (scale >= 3 ? 2 : 1);
-    }
     const int strength = Clamp(s.scanlines, 0, 100);
     for (int y = 0; y < dh; ++y) {
-        const long long position = static_cast<long long>(y) * sh * 256 / dh;  // game row * 256
-        t.ymap[y] = Clamp(static_cast<int>(position >> 8), 0, sh - 1);
-        const int fraction = static_cast<int>(position & 255);
-        const int distance = (fraction > 128 ? fraction - 128 : 128 - fraction) * 2;  // 0 centre .. 255 edge
-        // Darkness grows towards the edge of the game row; larger size = wider dark band.
-        int dark = distance;
-        for (int i = 1; i < 4 - size; ++i) dark = dark * distance / 255;  // size 1: cubic, 2: square, 3: linear
-        t.rowScale[y] =256 - dark * strength * 256 / (255 * 100);
+        t.ymap[y] = Clamp(static_cast<int>(static_cast<long long>(y) * sh / dh), 0, sh - 1);
+    }
+    if (dh >= 2 * sh) {
+        // Scaled up at least 2x: one scanline per game row, dark towards the row edges.
+        // Width: automatic = one step wider for every full 2x of scale.
+        int size = s.scanSize;
+        if (size < 1 || size > 3) {
+            const int scale = dh / sh;
+            size = scale >= 4 ? 3 : (scale >= 3 ? 2 : 1);
+        }
+        for (int y = 0; y < dh; ++y) {
+            const long long position = static_cast<long long>(y) * sh * 256 / dh;  // game row * 256
+            const int fraction = static_cast<int>(position & 255);
+            const int distance = (fraction > 128 ? fraction - 128 : 128 - fraction) * 2;  // 0 centre .. 256 edge
+            // Darkness grows towards the edge of the game row; larger size = wider dark band.
+            int dark = distance;
+            for (int i = 1; i < 4 - size; ++i) dark = dark * distance / 256;  // size 1: cubic, 2: square, 3: linear
+            t.rowScale[y] = 256 - dark * strength / 100;
+        }
+    } else {
+        // Shown about 1:1 (e.g. LargeScreen at the desktop size): game rows cannot
+        // carry the pattern, so every period-th screen row is darkened instead.
+        // Period: automatic = 2 px at 1080p, 3 px at 1440p, 4 px at 2160p; size n = n + 1 px.
+        const int period = (s.scanSize >= 1 && s.scanSize <= 3) ? s.scanSize + 1 : Clamp((dh + 270) / 540, 2, 4);
+        for (int y = 0; y < dh; ++y) {
+            t.rowScale[y] = (y % period == period - 1) ? 256 - strength * 256 / 100 : 256;
+        }
     }
 
     const int vignette = Clamp(s.vignette, 0, 100);
@@ -88,14 +101,23 @@ void CrtConfigure(const CrtSettings& settings) {
 
 bool CrtEnabled() { return g_active != 0; }
 
-void CrtToggle() { InterlockedExchange(&g_active, g_active ? 0 : 1); }
+CrtSettings CrtGetSettings() {
+    CrtSettings settings = g_settings;
+    settings.enabled = g_active != 0;
+    return settings;
+}
+
+void CrtSetSettings(const CrtSettings& settings) { CrtConfigure(settings); }
 
 void CrtRender(const BYTE* source, int sourcePitch, int sw, int sh, const RGBQUAD* palette, int dw, int dh,
                BYTE* dest, int destPitch) {
     if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0) return;
+    // With the filter off (menu shown only) the image is just scaled.
+    CrtSettings effective = g_settings;
+    if (!g_active) effective.scanlines = effective.mask = effective.vignette = 0;
     Tables& t = g_tables;
-    if (t.sw != sw || t.sh != sh || t.dw != dw || t.dh != dh || !SameSettings(t.settings, g_settings)) {
-        Rebuild(t, sw, sh, dw, dh, g_settings);
+    if (t.sw != sw || t.sh != sh || t.dw != dw || t.dh != dh || !SameSettings(t.settings, effective)) {
+        Rebuild(t, sw, sh, dw, dh, effective);
     }
 
     // 0x00RRGGBB per palette entry.

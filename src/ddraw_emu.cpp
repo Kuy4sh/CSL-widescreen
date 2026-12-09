@@ -85,6 +85,7 @@ DesktopMode QueryDesktopMode() {
 }
 
 class DirectDraw;
+DirectDraw* g_current = nullptr;  // object that owns the shown primary surface (for repaints)
 class Surface;
 
 // ---------------------------------------------------------------- Palette
@@ -341,6 +342,16 @@ public:
     // the next Present(), Flip or WaitForVerticalBlank.
     void Present(Surface* surface);
     void PresentNow(Surface* surface);
+    void Repaint() {
+        if (!primary_) return;
+        // Only on the thread that owns the window (the game's drawing thread);
+        // otherwise leave it to the next present.
+        if (!window_ || GetWindowThreadProcessId(window_, nullptr) != GetCurrentThreadId()) {
+            pending_ = true;
+            return;
+        }
+        PresentNow(primary_);
+    }
     // Where a w x h game image goes in the window (client coordinates).
     bool ComputeImageRect(LONG w, LONG h, RECT* dest);
     void FlushPending() {
@@ -353,7 +364,12 @@ public:
     Palette* PrimaryPalette() const;
 
 private:
-    ~DirectDraw() = default;
+    ~DirectDraw() {
+        if (g_current == this) g_current = nullptr;
+        if (crtDc_ && crtOld_) SelectObject(crtDc_, crtOld_);
+        if (crtDib_) DeleteObject(crtDib_);
+        if (crtDc_) DeleteDC(crtDc_);
+    }
 
     static void FillCaps(LPDDCAPS caps) {
         if (!caps || caps->dwSize < 0x40) return;
@@ -917,7 +933,10 @@ void DirectDraw::PresentNow(Surface* surface) {
         lastDest_ = dest;
         clearWindow_ = false;
     }
-    if (CrtEnabled() && PresentFiltered(window, surface, dest)) {
+    const bool filtered = (CrtEnabled() || CrtMenuOpen()) && PresentFiltered(window, surface, dest);
+    // A menu that cannot be shown must not keep the keyboard: close it.
+    if (!filtered && CrtMenuOpen()) CrtMenuClose();
+    if (filtered) {
         // drawn by the filter
     } else if (dw == w && dh == h) {
         BitBlt(window, dest.left, dest.top, w, h, source, 0, 0, SRCCOPY);
@@ -964,8 +983,10 @@ bool DirectDraw::PresentFiltered(HDC window, Surface* surface, const RECT& dest)
         colors[i].rgbBlue = entries[i].peBlue;
         colors[i].rgbReserved = 0;
     }
+    GdiFlush();  // GDI drawing of the last frame (menu text) must be done before the CPU writes
     CrtRender(surface->bits_, surface->pitch_, surface->Width(), surface->Height(), colors, dw, dh, crtBits_,
               dw * 4);
+    CrtMenuDraw(crtDc_, crtBits_, dw, dh, dw * 4, dest.left, dest.top);
     BitBlt(window, dest.left, dest.top, dw, dh, crtDc_, 0, 0, SRCCOPY);
     return true;
 }
@@ -1002,6 +1023,7 @@ STDMETHODIMP DirectDraw::CreateSurface(LPDDSURFACEDESC2 desc, LPDIRECTDRAWSURFAC
             primary->AttachBackBuffer(back);
         }
         primary_ = primary;
+        g_current = this;
         clearWindow_ = true;
         Log("CreateSurface: primary %ldx%ld%s", width, height, primary->back_ ? " + back buffer" : "");
         *surface = primary;
@@ -1092,6 +1114,10 @@ bool GetEmulatedMode(DWORD index, DWORD* width, DWORD* height, DWORD* refreshRat
     *height = desktop.height;
     *refreshRate = desktop.refreshRate;
     return true;
+}
+
+void RepaintEmulatedScreen() {
+    if (g_current) g_current->Repaint();
 }
 
 HRESULT CreateEmulatedDirectDraw(void** directDraw) {

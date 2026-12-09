@@ -125,13 +125,23 @@ LRESULT CALLBACK GameWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM
         const LONG h = g_screenHeight;
         if (w > 0 && h > 0) lParam = MAKELPARAM(static_cast<WORD>(w), static_cast<WORD>(h));
     }
-    // Ctrl+F11 switches the CRT filter; the key is not passed to the game.
-    if (message == WM_KEYDOWN && wParam == VK_F11 && (GetKeyState(VK_CONTROL) & 0x8000)) {
-        if ((lParam & (1 << 30)) == 0) {  // ignore auto-repeat
-            CrtToggle();
-            Log("CRT filter: %s", CrtEnabled() ? "on" : "off");
+    // Leaving the game (Alt+Tab) closes the CRT menu.
+    if (message == WM_ACTIVATEAPP && !wParam && CrtMenuDeactivate()) RepaintEmulatedScreen();
+    // Ctrl+F11 opens the CRT menu; clicks and the wheel on it do not reach the game.
+    if (message >= WM_KEYFIRST && message <= WM_KEYLAST) {
+        bool repaint = false;
+        if (CrtMenuHandleKey(message, wParam, lParam, &repaint)) {
+            if (repaint) RepaintEmulatedScreen();
+            return 0;
         }
-        return 0;
+    }
+    if (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) {
+        bool repaint = false;
+        const bool taken = CrtMenuHandleMouse(window, message, wParam, lParam, &repaint);
+        if (repaint) RepaintEmulatedScreen();
+        if (taken) return 0;
+        // The game never saw the press of a click the menu took.
+        if (message == WM_MOUSEMOVE && CrtMenuHoldsButton()) wParam &= ~static_cast<WPARAM>(MK_LBUTTON);
     }
     if (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST && message != WM_MOUSEWHEEL &&
         message != WM_MOUSEHWHEEL) {

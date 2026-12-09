@@ -57,6 +57,11 @@ Settings ReadSettings(const wchar_t* iniPath) {
     settings.crt.mask = GetPrivateProfileIntW(L"CRT", L"Mask", 4, iniPath);
     settings.crt.vignette = GetPrivateProfileIntW(L"CRT", L"Vignette", 15, iniPath);
     settings.crt.scanSize = GetPrivateProfileIntW(L"CRT", L"ScanlineSize", 0, iniPath);
+    auto clamp = [](int value, int high) { return value < 0 ? 0 : (value > high ? high : value); };
+    settings.crt.scanlines = clamp(settings.crt.scanlines, csl::kCrtMaxAmount);
+    settings.crt.mask = clamp(settings.crt.mask, csl::kCrtMaxAmount);
+    settings.crt.vignette = clamp(settings.crt.vignette, csl::kCrtMaxAmount);
+    settings.crt.scanSize = clamp(settings.crt.scanSize, csl::kCrtMaxScanSize);
     return settings;
 }
 
@@ -114,7 +119,8 @@ void Start(HMODULE self) {
     // The filter needs the emulation (it draws the final image).
     if (settings.borderless) {
         csl::CrtConfigure(settings.crt);
-        csl::Log("CRT filter: %s (Ctrl+F11 switches it)", settings.crt.enabled ? "on" : "off");
+        csl::CrtMenuSetIniPath(iniPath);
+        csl::Log("CRT filter: %s (Ctrl+F11 opens its menu)", settings.crt.enabled ? "on" : "off");
     }
     // Runs here, before any game code. Only with the emulation: it is the part
     // that offers and accepts modes above 1600x1200.

@@ -14,4 +14,8 @@ HRESULT CreateEmulatedDirectDraw(void** directDraw);
 // The 8 bpp display modes the emulation offers, index 0 upwards; false past the end.
 bool GetEmulatedMode(DWORD index, DWORD* width, DWORD* height, DWORD* refreshRate);
 
+// Draws the current game image again (e.g. after the CRT menu changed).
+// Call only from the game window's thread.
+void RepaintEmulatedScreen();
+
 }  // namespace csl

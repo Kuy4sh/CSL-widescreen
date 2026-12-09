@@ -1,0 +1,33 @@
+# Build output
+build/
+out/
+bin/
+obj/
+Debug/
+Release/
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.res
+
+# Game files (never committed)
+*.exe
+*.dll
+*.dat
+*.DAT
+*.sv5
+*.SV5
+*.sc5
+*.SC5
+
+# Logs
+*.log
+
+# Editor / OS
+.vs/
+.vscode/
+*.user
+Thumbs.db
+desktop.ini

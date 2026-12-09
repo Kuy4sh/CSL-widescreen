@@ -23,9 +23,9 @@ if not exist build mkdir build
 set CFLAGS=/nologo /c /O2 /MT /W4 /WX /GS /permissive- /std:c++17 /EHs-c- /Brepro /DUNICODE /D_UNICODE /DWIN32_LEAN_AND_MEAN /Foobj\
 set LFLAGS=/nologo /DLL /MACHINE:X86 /Brepro /DYNAMICBASE /NXCOMPAT /DEF:src\ddraw.def /OUT:build\ddraw.dll /IMPLIB:obj\ddraw.lib
 
-cl %CFLAGS% src\main.cpp src\proxy.cpp src\ddraw_emu.cpp src\input.cpp src\largescreen.cpp src\patch.cpp src\crashlog.cpp src\log.cpp || exit /b 1
+cl %CFLAGS% src\main.cpp src\proxy.cpp src\ddraw_emu.cpp src\input.cpp src\crt.cpp src\largescreen.cpp src\patch.cpp src\crashlog.cpp src\log.cpp || exit /b 1
 rc /nologo /fo obj\version.res src\version.rc || exit /b 1
-link %LFLAGS% obj\main.obj obj\proxy.obj obj\ddraw_emu.obj obj\input.obj obj\largescreen.obj obj\patch.obj obj\crashlog.obj obj\log.obj obj\version.res kernel32.lib user32.lib gdi32.lib dwmapi.lib dxguid.lib || exit /b 1
+link %LFLAGS% obj\main.obj obj\proxy.obj obj\ddraw_emu.obj obj\input.obj obj\crt.obj obj\largescreen.obj obj\patch.obj obj\crashlog.obj obj\log.obj obj\version.res kernel32.lib user32.lib gdi32.lib dwmapi.lib dxguid.lib || exit /b 1
 
 echo build ok: build\ddraw.dll
 endlocal

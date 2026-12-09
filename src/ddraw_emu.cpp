@@ -10,6 +10,7 @@
 #include <dwmapi.h>
 #include <cstring>
 
+#include "crt.h"
 #include "ddraw_emu.h"
 #include "input.h"
 #include "log.h"
@@ -377,6 +378,15 @@ private:
     bool pending_ = false;
     bool vblankToggle_ = false;
     LONGLONG lastPresent_ = 0;
+
+    // CRT filter: 32 bpp image at window size (see crt.h), kept between frames.
+    bool PresentFiltered(HDC window, Surface* surface, const RECT& dest);
+    HDC crtDc_ = nullptr;
+    HBITMAP crtDib_ = nullptr;
+    HGDIOBJ crtOld_ = nullptr;
+    BYTE* crtBits_ = nullptr;
+    LONG crtWidth_ = 0;
+    LONG crtHeight_ = 0;
 };
 
 // ---------------------------------------------------------------- Surface
@@ -907,13 +917,57 @@ void DirectDraw::PresentNow(Surface* surface) {
         lastDest_ = dest;
         clearWindow_ = false;
     }
-    if (dw == w && dh == h) {
+    if (CrtEnabled() && PresentFiltered(window, surface, dest)) {
+        // drawn by the filter
+    } else if (dw == w && dh == h) {
         BitBlt(window, dest.left, dest.top, w, h, source, 0, 0, SRCCOPY);
     } else {
         SetStretchBltMode(window, COLORONCOLOR);
         StretchBlt(window, dest.left, dest.top, dw, dh, source, 0, 0, w, h, SRCCOPY);
     }
     ::ReleaseDC(window_, window);
+}
+
+bool DirectDraw::PresentFiltered(HDC window, Surface* surface, const RECT& dest) {
+    const LONG dw = dest.right - dest.left;
+    const LONG dh = dest.bottom - dest.top;
+    if (!surface->bits_ || !surface->palette_ || dw <= 0 || dh <= 0) return false;
+    if (!crtDib_ || crtWidth_ != dw || crtHeight_ != dh) {
+        if (crtDc_ && crtOld_) SelectObject(crtDc_, crtOld_);
+        if (crtDib_) DeleteObject(crtDib_);
+        crtDib_ = nullptr;
+        crtBits_ = nullptr;
+        crtOld_ = nullptr;
+        BITMAPINFO info = {};
+        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth = dw;
+        info.bmiHeader.biHeight = -dh;  // top-down
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        info.bmiHeader.biCompression = BI_RGB;
+        void* bits = nullptr;
+        crtDib_ = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+        crtBits_ = static_cast<BYTE*>(bits);
+        if (!crtDc_) crtDc_ = CreateCompatibleDC(nullptr);
+        if (!crtDib_ || !crtBits_ || !crtDc_) return false;
+        crtOld_ = SelectObject(crtDc_, crtDib_);
+        crtWidth_ = dw;
+        crtHeight_ = dh;
+        Log("CRT filter buffer %ldx%ld", dw, dh);
+    }
+    if (!crtDib_ || !crtBits_ || !crtDc_) return false;
+    RGBQUAD colors[256];
+    const PALETTEENTRY* entries = surface->palette_->Entries();
+    for (int i = 0; i < 256; ++i) {
+        colors[i].rgbRed = entries[i].peRed;
+        colors[i].rgbGreen = entries[i].peGreen;
+        colors[i].rgbBlue = entries[i].peBlue;
+        colors[i].rgbReserved = 0;
+    }
+    CrtRender(surface->bits_, surface->pitch_, surface->Width(), surface->Height(), colors, dw, dh, crtBits_,
+              dw * 4);
+    BitBlt(window, dest.left, dest.top, dw, dh, crtDc_, 0, 0, SRCCOPY);
+    return true;
 }
 
 STDMETHODIMP DirectDraw::CreateSurface(LPDDSURFACEDESC2 desc, LPDIRECTDRAWSURFACE7* surface, IUnknown* outer) {

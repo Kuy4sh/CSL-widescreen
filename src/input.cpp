@@ -4,6 +4,7 @@
 
 #include <stddef.h>
 
+#include "crt.h"
 #include "ddraw_emu.h"
 #include "input.h"
 #include "log.h"
@@ -123,6 +124,14 @@ LRESULT CALLBACK GameWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM
         const LONG w = g_screenWidth;
         const LONG h = g_screenHeight;
         if (w > 0 && h > 0) lParam = MAKELPARAM(static_cast<WORD>(w), static_cast<WORD>(h));
+    }
+    // Ctrl+F11 switches the CRT filter; the key is not passed to the game.
+    if (message == WM_KEYDOWN && wParam == VK_F11 && (GetKeyState(VK_CONTROL) & 0x8000)) {
+        if ((lParam & (1 << 30)) == 0) {  // ignore auto-repeat
+            CrtToggle();
+            Log("CRT filter: %s", CrtEnabled() ? "on" : "off");
+        }
+        return 0;
     }
     if (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST && message != WM_MOUSEWHEEL &&
         message != WM_MOUSEHWHEEL) {

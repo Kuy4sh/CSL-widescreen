@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "crashlog.h"
+#include "crt.h"
 #include "largescreen.h"
 #include "log.h"
 #include "options.h"
@@ -27,6 +28,7 @@ struct Settings {
     bool log = false;
     bool borderless = false;
     bool largeScreen = false;
+    csl::CrtSettings crt;
 };
 
 // Builds "<folder of this DLL>\<fileName>".
@@ -49,6 +51,12 @@ Settings ReadSettings(const wchar_t* iniPath) {
     settings.log = GetPrivateProfileIntW(L"General", L"Log", 0, iniPath) == 1;
     settings.borderless = GetPrivateProfileIntW(L"Display", L"Borderless", 0, iniPath) == 1;
     settings.largeScreen = GetPrivateProfileIntW(L"Display", L"LargeScreen", 0, iniPath) == 1;
+    // CRT filter: off unless Filter=1; the amounts default to the soft preset.
+    settings.crt.enabled = GetPrivateProfileIntW(L"CRT", L"Filter", 0, iniPath) == 1;
+    settings.crt.scanlines = GetPrivateProfileIntW(L"CRT", L"Scanlines", 15, iniPath);
+    settings.crt.mask = GetPrivateProfileIntW(L"CRT", L"Mask", 4, iniPath);
+    settings.crt.vignette = GetPrivateProfileIntW(L"CRT", L"Vignette", 15, iniPath);
+    settings.crt.scanSize = GetPrivateProfileIntW(L"CRT", L"ScanlineSize", 0, iniPath);
     return settings;
 }
 
@@ -103,6 +111,11 @@ void Start(HMODULE self) {
     if (settings.borderless) EnableDpiAwareness();
     csl::Log(settings.borderless ? "borderless: DirectDraw emulation on"
                                  : "borderless off: original fullscreen display");
+    // The filter needs the emulation (it draws the final image).
+    if (settings.borderless) {
+        csl::CrtConfigure(settings.crt);
+        csl::Log("CRT filter: %s (Ctrl+F11 switches it)", settings.crt.enabled ? "on" : "off");
+    }
     // Runs here, before any game code. Only with the emulation: it is the part
     // that offers and accepts modes above 1600x1200.
     if (settings.borderless && settings.largeScreen && csl::ApplyLargeScreenPatches()) {

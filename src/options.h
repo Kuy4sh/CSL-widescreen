@@ -13,6 +13,8 @@ struct Options {
     long maxHeight = 1200;
 };
 
+// CRT filter settings live in crt.h (CrtConfigure).
+
 extern Options g_options;
 
 }  // namespace csl

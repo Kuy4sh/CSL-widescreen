@@ -13,6 +13,7 @@
 #include "ddraw_emu.h"
 #include "input.h"
 #include "log.h"
+#include "options.h"
 
 namespace csl {
 namespace {
@@ -285,9 +286,10 @@ public:
             Log("SetDisplayMode %lux%lu %lu bpp rejected (only 8 bpp is emulated)", width, height, bpp);
             return DDERR_INVALIDMODE;
         }
-        if (width > 1600 || height > 1200) {
+        if (static_cast<long>(width) > g_options.maxWidth || static_cast<long>(height) > g_options.maxHeight) {
             // Larger than the game's dirty-rectangle grid (see GetEmulatedMode).
-            Log("SetDisplayMode %lux%lu rejected (the game draws at most 1600x1200)", width, height);
+            Log("SetDisplayMode %lux%lu rejected (the game draws at most %ldx%ld)", width, height,
+                g_options.maxWidth, g_options.maxHeight);
             return DDERR_INVALIDMODE;
         }
         modeWidth_ = width;
@@ -390,7 +392,10 @@ public:
         } info = {};
         info.header.biSize = sizeof(BITMAPINFOHEADER);
         info.header.biWidth = width;
-        info.header.biHeight = -height;  // top-down, like DirectDraw memory
+        // Top-down, like DirectDraw memory. One spare row at the end: when the
+        // width is a multiple of 64 the game's row copy (0x00405CA3) can touch
+        // one 64-pixel cell right of the screen, 64 bytes past the last row.
+        info.header.biHeight = -(height + 1);
         info.header.biPlanes = 1;
         info.header.biBitCount = 8;
         info.header.biCompression = BI_RGB;
@@ -1002,16 +1007,19 @@ bool GetEmulatedMode(DWORD index, DWORD* width, DWORD* height, DWORD* refreshRat
     // Common sizes that fit on the desktop, then the desktop size itself (last).
     static const DWORD kSizes[][2] = {
         {640, 480},   {800, 600},   {1024, 768},  {1152, 864},  {1280, 720},  {1280, 800},
-        {1280, 960},  {1280, 1024}, {1366, 768},  {1440, 900},  {1600, 900},  {1600, 1200},
+        {1280, 960},  {1280, 1024}, {1366, 768},  {1440, 900},  {1536, 864},  {1600, 900},
+        {1600, 1000}, {1600, 1200},
         {1680, 1050}, {1920, 1080}, {1920, 1200}, {2560, 1080}, {2560, 1440}, {3440, 1440},
         {3840, 2160}, {5120, 1440},
     };
     // The game's dirty-rectangle grid at 0x010C0E40 is 25 x 150 cells of 64 x 8
-    // pixels, so it can draw at most 1600 x 1200; its menu (0x004C2510) applies
-    // the same limits and wants width % 32 == 0 and height % 8 == 0. Larger modes
-    // would overrun the grid, so they are never offered.
+    // pixels, so it can draw at most 1600 x 1200 (3840 x 2160 with the large
+    // screen patches); its menu (0x004C2510) applies the same limits and wants
+    // width % 32 == 0 and height % 8 == 0. Larger modes would overrun the grid,
+    // so they are never offered.
     auto fitsGame = [](DWORD w, DWORD h) {
-        return w >= 640 && w <= 1600 && h >= 480 && h <= 1200 && w % 32 == 0 && h % 8 == 0;
+        return w >= 640 && static_cast<long>(w) <= g_options.maxWidth && h >= 480 &&
+               static_cast<long>(h) <= g_options.maxHeight && w % 32 == 0 && h % 8 == 0;
     };
     const DesktopMode desktop = QueryDesktopMode();
     DWORD n = 0;

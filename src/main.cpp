@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "crashlog.h"
+#include "largescreen.h"
 #include "log.h"
 #include "options.h"
 
@@ -25,6 +26,7 @@ struct Settings {
     bool enabled = false;
     bool log = false;
     bool borderless = false;
+    bool largeScreen = false;
 };
 
 // Builds "<folder of this DLL>\<fileName>".
@@ -46,6 +48,7 @@ Settings ReadSettings(const wchar_t* iniPath) {
     settings.enabled = GetPrivateProfileIntW(L"General", L"Enabled", 0, iniPath) == 1;
     settings.log = GetPrivateProfileIntW(L"General", L"Log", 0, iniPath) == 1;
     settings.borderless = GetPrivateProfileIntW(L"Display", L"Borderless", 0, iniPath) == 1;
+    settings.largeScreen = GetPrivateProfileIntW(L"Display", L"LargeScreen", 0, iniPath) == 1;
     return settings;
 }
 
@@ -100,6 +103,12 @@ void Start(HMODULE self) {
     if (settings.borderless) EnableDpiAwareness();
     csl::Log(settings.borderless ? "borderless: DirectDraw emulation on"
                                  : "borderless off: original fullscreen display");
+    // Runs here, before any game code. Only with the emulation: it is the part
+    // that offers and accepts modes above 1600x1200.
+    if (settings.borderless && settings.largeScreen && csl::ApplyLargeScreenPatches()) {
+        csl::g_options.maxWidth = csl::kLargeMaxWidth;
+        csl::g_options.maxHeight = csl::kLargeMaxHeight;
+    }
 }
 
 }  // namespace
